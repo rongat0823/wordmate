@@ -1,4 +1,5 @@
 """SQLite access for WordMate AI. Data is stored in the Docker named volume."""
+import json
 import sqlite3
 from pathlib import Path
 
@@ -22,6 +23,12 @@ def init_db():
         )''')
         conn.execute('''CREATE UNIQUE INDEX IF NOT EXISTS idx_vocabulary_unique_word
                         ON vocabulary (LOWER(TRIM(word)))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS ai_explanations (
+            word TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )''')
 
 
 def save_word(word: str, explanation: str) -> int:
@@ -45,6 +52,26 @@ def get_word_by_id(word_id: int) -> dict | None:
         row = conn.execute('''SELECT id, word, explanation, created_at
                               FROM vocabulary WHERE id = ?''', (word_id,)).fetchone()
         return dict(row) if row else None
+
+
+def get_ai_explanations(version: str) -> dict[str, dict]:
+    """All cached AI results of one version, keyed by case-folded word."""
+    with connect() as conn:
+        rows = conn.execute('SELECT word, content FROM ai_explanations WHERE version = ?', (version,))
+        return {row['word']: json.loads(row['content']) for row in rows}
+
+
+def get_ai_explanation(word: str, version: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute('SELECT content FROM ai_explanations WHERE word = ? AND version = ?',
+                           (word.strip().casefold(), version)).fetchone()
+        return json.loads(row['content']) if row else None
+
+
+def save_ai_explanation(word: str, version: str, content: dict) -> None:
+    with connect() as conn:
+        conn.execute('INSERT OR REPLACE INTO ai_explanations (word, version, content) VALUES (?, ?, ?)',
+                     (word.strip().casefold(), version, json.dumps(content, ensure_ascii=False)))
 
 
 def delete_word(word_id: int) -> bool:

@@ -91,6 +91,13 @@
         .dictionary em { display: block; margin-top: 4px; color: #667085; }
         .phonetic { color: #667085; }
 
+        .chinese { margin-bottom: 20px; padding: 16px; background: #f4f6fb; border-radius: 10px; }
+        .chinese ol { margin: 0; padding-left: 24px; }
+        .chinese strong { font-size: 18px; }
+        .chinese .part { margin-left: 8px; color: #3154a3; font-size: 14px; }
+        .chinese .hint { margin: 8px 0 0; }
+        .english-definitions[hidden] { display: none; }
+
         /* 5. 收藏區：預設只顯示單字，點擊後展開 */
         .section-header {
             display: flex;
@@ -267,10 +274,22 @@
                 container.appendChild(phonetic);
             }
 
+            // 中文區塊由 AI 產生，稍後才填入
+            const chinese = document.createElement("div");
+            chinese.className = "chinese";
+            chinese.hidden = true;
+            container.appendChild(chinese);
+
+            // 完整英文定義平常不顯示，只在沒有中文可看時當備用
+            const english = document.createElement("div");
+            english.className = "english-definitions";
+            english.hidden = true;
+            container.appendChild(english);
+
             for (const meaning of (dictionary.meanings || [])) {
                 const partOfSpeech = document.createElement("h4");
                 partOfSpeech.textContent = meaning.partOfSpeech || "unknown";
-                container.appendChild(partOfSpeech);
+                english.appendChild(partOfSpeech);
 
                 const list = document.createElement("ul");
                 for (const definition of (meaning.definitions || [])) {
@@ -284,7 +303,7 @@
                     }
                     list.appendChild(item);
                 }
-                container.appendChild(list);
+                english.appendChild(list);
             }
 
             const source = document.createElement("p");
@@ -292,6 +311,72 @@
             source.textContent = "Source: " + (dictionary.source || "Dictionary");
             container.appendChild(source);
             return container;
+        }
+
+        // 填入 AI 中文：有中文就不顯示完整英文定義
+        function renderChinese(container, data) {
+            const chinese = container.querySelector(".chinese");
+            const list = document.createElement("ol");
+
+            for (const meaning of data.meanings) {
+                const item = document.createElement("li");
+                const translation = document.createElement("strong");
+                translation.textContent = meaning.zh;
+                const part = document.createElement("span");
+                part.className = "part";
+                part.textContent = meaning.partOfSpeech;
+                const definition = document.createElement("div");
+                definition.textContent = meaning.definition;
+                item.append(translation, part, definition);
+
+                if (meaning.example_en) {
+                    const example = document.createElement("em");
+                    example.textContent = meaning.example_en;
+                    const exampleTranslation = document.createElement("em");
+                    exampleTranslation.textContent = meaning.example_zh;
+                    item.append(example, exampleTranslation);
+                }
+                list.appendChild(item);
+            }
+
+            const note = document.createElement("p");
+            note.className = "hint";
+            note.textContent = "中文與例句由 AI 產生，可能有誤，請以英文定義為準。";
+            chinese.replaceChildren(list, note);
+            chinese.hidden = false;
+            container.querySelector(".english-definitions").hidden = true;
+        }
+
+        // 失敗或尚未產生時，提供按鈕讓使用者自行觸發
+        function offerChinese(container, word, message, buttonText) {
+            const chinese = container.querySelector(".chinese");
+            const button = document.createElement("button");
+            button.textContent = buttonText;
+            button.addEventListener("click", () => loadChinese(container, word));
+            const text = document.createElement("p");
+            text.textContent = message;
+            chinese.replaceChildren(text, button);
+            chinese.hidden = false;
+            container.querySelector(".english-definitions").hidden = false;
+        }
+
+        // 產生中文；失敗時改顯示英文定義，查單字仍可使用
+        async function loadChinese(container, word) {
+            const chinese = container.querySelector(".chinese");
+            chinese.textContent = "正在產生中文與例句...（通常不到 10 秒，剛開機時較久）";
+            chinese.hidden = false;
+
+            try {
+                const response = await fetch("/vocabulary/chinese", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ word: word })
+                });
+                if (!response.ok) throw new Error("AI unavailable");
+                renderChinese(container, await response.json());
+            } catch (error) {
+                offerChinese(container, word, "目前無法產生中文，先顯示英文定義。", "再試一次");
+            }
         }
 
         // 舊版收藏是純文字：相容顯示，不會破壞舊資料
@@ -338,7 +423,9 @@
 
                 currentWord = data.word;
                 currentExplanation = data.explanation;
-                result.replaceChildren(renderDictionary(data.dictionary));
+                const dictionaryView = renderDictionary(data.dictionary);
+                result.replaceChildren(dictionaryView);
+                loadChinese(dictionaryView, data.word);
                 saveButton.disabled = false;
             } catch (error) {
                 result.textContent = "查詢失敗：" + error.message;
@@ -433,7 +520,13 @@
                     const content = document.createElement("div");
                     content.className = "saved-content";
                     if (word.dictionary) {
-                        content.appendChild(renderDictionary(word.dictionary));
+                        const dictionaryView = renderDictionary(word.dictionary);
+                        content.appendChild(dictionaryView);
+                        if (word.chinese) {
+                            renderChinese(dictionaryView, word.chinese);
+                        } else {
+                            offerChinese(dictionaryView, word.word, "這個單字還沒有中文。", "產生中文");
+                        }
                     } else {
                         content.appendChild(renderLegacyExplanation(word.word, word.explanation));
                     }
@@ -549,6 +642,9 @@
             loadQuizQuestion();
         });
         nextQuizButton.addEventListener("click", loadQuizQuestion);
+
+        // 10. 一打開網頁就先在背景載入 AI 模型，縮短第一次查詢的等待
+        fetch("/ai/warmup", { method: "POST" }).catch(() => {});
     </script>
 </body>
 </html>

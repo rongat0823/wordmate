@@ -1,0 +1,17 @@
+# Local AI (Ollama on an NVIDIA GPU). The volume must already exist; see README.
+services:
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+volumes:
+  ollama_data:
+    external: true
+    name: ai-model-serving_ollama_data

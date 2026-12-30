@@ -7,12 +7,15 @@ import urllib.error
 import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.database import delete_word, get_word_by_id, get_words, init_db, save_word
+from app import ai
+from app.database import (delete_word, get_ai_explanation, get_ai_explanations, get_word_by_id, get_words,
+                          init_db, save_ai_explanation, save_word)
 from app.dictionary import DictionaryNotFound, DictionaryUnavailable, decode_saved, first_definition, lookup_word, validate_explanation
 
 
@@ -27,6 +30,10 @@ app = FastAPI(title='WordMate AI', version='1.0.0', lifespan=lifespan)
 
 # Far above real entries: "set", with 91 definitions, is about 10 KB.
 MAX_EXPLANATION_LENGTH = 200_000
+
+
+# The GPU handles one word at a time; waiting requests then find the cached result.
+ai_lock = Lock()
 
 
 class ChatRequest(BaseModel):
@@ -71,19 +78,49 @@ def chat(request: ChatRequest):
         raise HTTPException(502, 'Ollama unavailable or returned an invalid response') from e
 
 
-@app.post('/vocabulary/explain')
-def explain_vocabulary(request: VocabularyRequest):
-    word = request.word.strip()
+def look_up(word: str) -> dict:
+    word = word.strip()
     if not word:
         raise HTTPException(422, 'Word cannot be empty')
     try:
-        data = lookup_word(word)
+        return lookup_word(word)
     except DictionaryNotFound as e:
         raise HTTPException(404, str(e)) from e
     except DictionaryUnavailable as e:
         raise HTTPException(502, str(e)) from e
+
+
+@app.post('/vocabulary/explain')
+def explain_vocabulary(request: VocabularyRequest):
+    data = look_up(request.word)
     return {'word': data['word'], 'dictionary': data,
             'explanation': json.dumps(data, ensure_ascii=False)}
+
+
+@app.post('/ai/warmup', status_code=202)
+def warm_up_ai(background_tasks: BackgroundTasks):
+    """Called when the page opens, so the model is loading before the first lookup."""
+    background_tasks.add_task(ai.warm_up)
+    return {'message': 'AI is loading'}
+
+
+@app.post('/vocabulary/chinese')
+def explain_vocabulary_in_chinese(request: VocabularyRequest):
+    """AI-written Chinese for the common meanings. Slow the first time, then served from SQLite."""
+    cached = get_ai_explanation(request.word, ai.VERSION)
+    if cached:
+        return cached
+    data = look_up(request.word)
+    with ai_lock:
+        cached = get_ai_explanation(request.word, ai.VERSION)
+        if cached:
+            return cached
+        try:
+            result = ai.explain_in_chinese(data)
+        except ai.AIUnavailable as e:
+            raise HTTPException(503, str(e)) from e
+        save_ai_explanation(request.word, ai.VERSION, result)
+    return result
 
 
 @app.post('/vocabulary/save')
@@ -105,7 +142,9 @@ def save_vocabulary(request: SaveWordRequest):
 
 @app.get('/vocabulary/saved')
 def saved_vocabulary():
-    return {'words': [{**item, 'dictionary': decode_saved(item['explanation'])}
+    chinese = get_ai_explanations(ai.VERSION)
+    return {'words': [{**item, 'dictionary': decode_saved(item['explanation']),
+                       'chinese': chinese.get(item['word'].strip().casefold())}
                       for item in get_words()]}
 
 
