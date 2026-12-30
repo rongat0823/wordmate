@@ -77,3 +77,35 @@ def test_round_asks_every_word_once_then_finishes(client):
     assert len(set(asked)) == 5
     assert '哪個單字的意思是「蘋果」？（verb）' in questions.values()
     assert client.get('/quiz/question', params={'asked': asked}).json() == {'finished': True}
+
+
+def test_weak_words_come_first_and_known_words_last():
+    words = [quiz.build_candidate({'id': n, 'word': word, 'explanation': ''}, chinese((word * 2, 'x')))
+             for n, word in enumerate(('known', 'fresh', 'weak', 'mixed'), 1)]
+    recent = {1: [True] * 5, 3: [False, False, True], 4: [True, True, False]}
+    order = []
+    while question := quiz.make_question(words, set(order), recent):
+        order.append(question['question_id'])
+    assert order == [3, 2, 4, 1]
+
+
+def test_answers_are_recorded_reordered_and_deleted_with_the_word(client):
+    ids = {word: database.save_word(word, dictionary(word, 'A meaning.'))
+           for word in ('apple', 'banana', 'cherry', 'grape', 'lemon')}
+
+    def answer(word, value):
+        return client.post('/quiz/answer', json={'question_id': ids[word], 'answer': value}).json()['correct']
+
+    assert answer('cherry', 'apple') is False
+    for word in ('apple', 'banana', 'grape', 'lemon'):
+        assert answer(word, word.upper()) is True
+    assert client.get('/quiz/question').json()['question_id'] == ids['cherry']
+    for _ in range(6):
+        answer('cherry', 'cherry')
+    assert database.get_recent_answers(5)[ids['cherry']] == [True] * 5   # the old mistake has aged out
+    assert client.get('/quiz/question').json()['question_id'] != ids['cherry']
+
+    assert client.post('/quiz/answer', json={'question_id': 999, 'answer': 'x'}).status_code == 404
+    client.delete(f"/vocabulary/{ids['apple']}")
+    recent = database.get_recent_answers(5)
+    assert ids['apple'] not in recent and 999 not in recent and len(recent) == 4

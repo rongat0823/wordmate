@@ -29,6 +29,13 @@ def init_db():
             content TEXT NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS quiz_answers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            word_id INTEGER NOT NULL,
+            correct INTEGER NOT NULL,
+            answered_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )''')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_quiz_answers_word ON quiz_answers (word_id, id)')
 
 
 def save_word(word: str, explanation: str) -> int:
@@ -74,8 +81,28 @@ def save_ai_explanation(word: str, version: str, content: dict) -> None:
                      (word.strip().casefold(), version, json.dumps(content, ensure_ascii=False)))
 
 
+def save_quiz_answer(word_id: int, correct: bool) -> None:
+    with connect() as conn:
+        conn.execute('INSERT INTO quiz_answers (word_id, correct) VALUES (?, ?)', (word_id, int(correct)))
+
+
+def get_recent_answers(limit: int) -> dict[int, list[bool]]:
+    """The latest answers of every word, newest first."""
+    with connect() as conn:
+        rows = conn.execute('''SELECT word_id, correct FROM (
+                                   SELECT id, word_id, correct,
+                                          ROW_NUMBER() OVER (PARTITION BY word_id ORDER BY id DESC) AS position
+                                   FROM quiz_answers)
+                               WHERE position <= ? ORDER BY id DESC''', (limit,)).fetchall()
+    recent = {}
+    for row in rows:
+        recent.setdefault(row['word_id'], []).append(bool(row['correct']))
+    return recent
+
+
 def delete_word(word_id: int) -> bool:
     with connect() as conn:
+        conn.execute('DELETE FROM quiz_answers WHERE word_id = ?', (word_id,))
         cursor = conn.execute('DELETE FROM vocabulary WHERE id = ?', (word_id,))
         return cursor.rowcount > 0
 
@@ -83,5 +110,6 @@ def delete_word(word_id: int) -> bool:
 def clear_test_words() -> int:
     """Developer-only Python helper: not exposed as an unauthenticated HTTP endpoint."""
     with connect() as conn:
+        conn.execute('DELETE FROM quiz_answers')
         cursor = conn.execute('DELETE FROM vocabulary')
         return cursor.rowcount

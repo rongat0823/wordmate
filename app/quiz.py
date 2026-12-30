@@ -7,6 +7,7 @@ from app.dictionary import decode_saved, first_definition
 
 BLANK = '____'
 OPTION_COUNT = 4
+RECENT_ANSWERS = 5
 
 
 def is_form_of(token: str, part: str) -> bool:
@@ -55,12 +56,19 @@ def build_candidate(item: dict, chinese: dict | None) -> dict | None:
             'question': f'Which word means: {hide_word(definition, word)}', 'hint': ''}
 
 
-def make_question(candidates: list[dict], asked: set[int]) -> dict | None:
-    """One question about a word not asked yet, or None when the round is over."""
+def weakness(answers: list[bool]) -> float:
+    """From 0 (well known) to 1 (often wrong). A word never asked is 0.5, between the two."""
+    return (answers.count(False) + 1) / (len(answers) + 2)
+
+
+def make_question(candidates: list[dict], asked: set[int],
+                  recent: dict[int, list[bool]] | None = None) -> dict | None:
+    """The weakest word not asked yet (random among equals), or None when the round is over."""
     waiting = [item for item in candidates if item['id'] not in asked]
     if not waiting:
         return None
-    correct = random.choice(waiting)
+    scores = {item['id']: weakness((recent or {}).get(item['id'], [])) for item in waiting}
+    correct = random.choice([item for item in waiting if scores[item['id']] == max(scores.values())])
     others = [item for item in candidates if item is not correct]
     # A word with the same Chinese meaning would be a second right answer.
     distinct = [item for item in others if correct['zh'] is None or correct['zh'] not in item['all_zh']]

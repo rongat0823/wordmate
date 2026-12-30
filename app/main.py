@@ -12,11 +12,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app import ai
-from app.database import (delete_word, get_ai_explanation, get_ai_explanations, get_word_by_id, get_words,
-                          init_db, save_ai_explanation, save_word)
+from app.database import (delete_word, get_ai_explanation, get_ai_explanations, get_recent_answers,
+                          get_word_by_id, get_words, init_db, save_ai_explanation, save_quiz_answer, save_word)
 from app.dictionary import DictionaryNotFound, DictionaryUnavailable, decode_saved, first_definition, lookup_word, validate_explanation
 
-from app.quiz import OPTION_COUNT, build_candidate, make_question
+from app.quiz import OPTION_COUNT, RECENT_ANSWERS, build_candidate, make_question
 
 
 @asynccontextmanager
@@ -163,7 +163,7 @@ def get_quiz_question(asked: list[int] = Query(default=[])):
                   if (candidate := build_candidate(item, chinese.get(item['word'].strip().casefold())))]
     if len(candidates) < OPTION_COUNT:
         raise HTTPException(400, 'At least 4 valid saved words are required')
-    question = make_question(candidates, set(asked))
+    question = make_question(candidates, set(asked), get_recent_answers(RECENT_ANSWERS))
     return question or {'finished': True}
 
 
@@ -173,5 +173,6 @@ def check_quiz_answer(request: QuizAnswerRequest):
     if item is None:
         raise HTTPException(404, 'Question not found')
     correct_answer = item['word']
-    return {'correct': request.answer.strip().casefold() == correct_answer.strip().casefold(),
-            'correct_answer': correct_answer}
+    correct = request.answer.strip().casefold() == correct_answer.strip().casefold()
+    save_quiz_answer(request.question_id, correct)
+    return {'correct': correct, 'correct_answer': correct_answer}
