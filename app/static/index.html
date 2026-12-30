@@ -143,6 +143,17 @@
         .quiz-option.correct { background: #dcfce7; border-color: #16a34a; }
         .quiz-option.incorrect { background: #fee2e2; border-color: #dc2626; }
         #quizFeedback { min-height: 24px; }
+        .quiz-example {
+            margin-bottom: 12px;
+            padding: 12px 16px;
+            border-left: 4px solid #16a34a;
+            border-radius: 8px;
+            background: #f4f6fb;
+            line-height: 1.6;
+            overflow-wrap: anywhere;
+        }
+        .quiz-example.incorrect { border-left-color: #dc2626; }
+        .quiz-example p { margin: 4px 0 0; }
 
         /* 7. 手機版：窄螢幕時讓搜尋欄直向排列 */
         @media (max-width: 480px) {
@@ -205,6 +216,7 @@
                 <p id="quizHint" class="hint"></p>
                 <div id="quizOptions"></div>
                 <p id="quizFeedback" aria-live="polite"></p>
+                <div id="quizExamples" aria-live="polite"></div>
                 <button id="nextQuizButton" disabled>下一題</button>
             </div>
         </section>
@@ -227,6 +239,7 @@
         const quizHint = document.getElementById("quizHint");
         const quizOptions = document.getElementById("quizOptions");
         const quizFeedback = document.getElementById("quizFeedback");
+        const quizExamples = document.getElementById("quizExamples");
         const quizScore = document.getElementById("quizScore");
         const nextQuizButton = document.getElementById("nextQuizButton");
         const startQuizButton = document.getElementById("startQuizButton");
@@ -569,6 +582,7 @@
             quizQuestion.textContent = "載入題目中...";
             quizProgress.textContent = "";
             quizHint.textContent = "";
+            quizExamples.replaceChildren();
             quizOptions.replaceChildren();
             quizFeedback.textContent = "";
 
@@ -609,6 +623,23 @@
             }
         }
 
+        // 答題後顯示的例句卡片：正確答案（綠）與選錯的字（紅）
+        function renderQuizExample(label, data, className) {
+            const card = document.createElement("div");
+            card.className = "quiz-example " + className;
+            const title = document.createElement("strong");
+            title.textContent = `${label}：${data.word}` + (data.zh ? `（${data.zh}）` : "");
+            card.appendChild(title);
+
+            const lines = data.example_en ? [data.example_en, data.example_zh] : ["這個單字目前沒有例句。"];
+            for (const line of lines.filter(Boolean)) {
+                const paragraph = document.createElement("p");
+                paragraph.textContent = line;
+                card.appendChild(paragraph);
+            }
+            return card;
+        }
+
         // 9. 答題、顯示正確與錯誤選項
         async function submitQuizAnswer(selectedAnswer) {
             if (hasAnswered || currentQuestionId === null) return;
@@ -636,6 +667,11 @@
                 quizFeedback.textContent = data.correct
                     ? "Correct!"
                     : "Incorrect. Correct answer: " + data.correct_answer;
+
+                quizExamples.replaceChildren(renderQuizExample("正確答案", data.correct_example, "correct"));
+                if (data.chosen_example) {
+                    quizExamples.appendChild(renderQuizExample("你選的", data.chosen_example, "incorrect"));
+                }
 
                 optionButtons.forEach((button, index) => {
                     const option = currentOptions[index];

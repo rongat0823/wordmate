@@ -109,3 +109,38 @@ def test_answers_are_recorded_reordered_and_deleted_with_the_word(client):
     client.delete(f"/vocabulary/{ids['apple']}")
     recent = database.get_recent_answers(5)
     assert ids['apple'] not in recent and 999 not in recent and len(recent) == 4
+
+
+def test_find_example_prefers_ai_then_dictionary_then_empty():
+    explanation = json.dumps({'word': 'run', 'meanings': [{'partOfSpeech': 'verb', 'definitions': [
+        {'definition': 'To move.', 'example': ''}, {'definition': 'To flow.', 'example': 'Water runs.'}]}]})
+    item = {'id': 1, 'word': 'run', 'explanation': explanation}
+    with_ai = chinese(('跑', 'To move.'), ('經營', 'To manage.'))
+    with_ai['meanings'][1].update(example_en='She runs a shop.', example_zh='她經營一家店。')
+    assert quiz.find_example(item, with_ai) == {
+        'word': 'run', 'zh': '經營', 'example_en': 'She runs a shop.', 'example_zh': '她經營一家店。'}
+    # A dictionary sentence can show another meaning, so it is not paired with the Chinese one.
+    dictionary_only = {'word': 'run', 'zh': '', 'example_en': 'Water runs.', 'example_zh': ''}
+    assert quiz.find_example(item, chinese(('跑', 'To move.'))) == dictionary_only
+    assert quiz.find_example(item, None) == dictionary_only
+    assert quiz.find_example({**item, 'explanation': 'old text'}, chinese(('跑', 'x'))) == {
+        'word': 'run', 'zh': '跑', 'example_en': '', 'example_zh': ''}
+
+
+def test_answer_returns_examples_for_both_words(client):
+    ids = {word: database.save_word(word, dictionary(word, 'A meaning.')) for word in ('apple', 'banana')}
+    for word, zh in (('apple', '蘋果'), ('banana', '香蕉')):
+        content = chinese((zh, 'A fruit.'))
+        content['meanings'][0].update(example_en=f'I ate the {word}.', example_zh=f'我吃了{zh}。')
+        database.save_ai_explanation(word, ai.VERSION, content)
+
+    def answer(value):
+        return client.post('/quiz/answer', json={'question_id': ids['apple'], 'answer': value}).json()
+
+    wrong = answer('Banana')
+    assert wrong['correct_example']['example_zh'] == '我吃了蘋果。'
+    assert wrong['chosen_example'] == {
+        'word': 'banana', 'zh': '香蕉', 'example_en': 'I ate the banana.', 'example_zh': '我吃了香蕉。'}
+    right = answer('apple')
+    assert right['correct_example']['word'] == 'apple' and right['chosen_example'] is None
+    assert answer('not saved')['chosen_example'] is None

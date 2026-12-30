@@ -16,7 +16,7 @@ from app.database import (delete_word, get_ai_explanation, get_ai_explanations, 
                           get_word_by_id, get_words, init_db, save_ai_explanation, save_quiz_answer, save_word)
 from app.dictionary import DictionaryNotFound, DictionaryUnavailable, decode_saved, first_definition, lookup_word, validate_explanation
 
-from app.quiz import OPTION_COUNT, RECENT_ANSWERS, build_candidate, make_question
+from app.quiz import OPTION_COUNT, RECENT_ANSWERS, build_candidate, find_example, make_question
 
 
 @asynccontextmanager
@@ -173,6 +173,11 @@ def check_quiz_answer(request: QuizAnswerRequest):
     if item is None:
         raise HTTPException(404, 'Question not found')
     correct_answer = item['word']
-    correct = request.answer.strip().casefold() == correct_answer.strip().casefold()
+    answer = request.answer.strip().casefold()
+    correct = answer == correct_answer.strip().casefold()
     save_quiz_answer(request.question_id, correct)
-    return {'correct': correct, 'correct_answer': correct_answer}
+    chosen = None if correct else next(
+        (word for word in get_words() if word['word'].strip().casefold() == answer), None)
+    return {'correct': correct, 'correct_answer': correct_answer,
+            'correct_example': find_example(item, get_ai_explanation(correct_answer, ai.VERSION)),
+            'chosen_example': chosen and find_example(chosen, get_ai_explanation(chosen['word'], ai.VERSION))}

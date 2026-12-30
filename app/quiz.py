@@ -56,6 +56,22 @@ def build_candidate(item: dict, chinese: dict | None) -> dict | None:
             'question': f'Which word means: {hide_word(definition, word)}', 'hint': ''}
 
 
+def find_example(item: dict, chinese: dict | None) -> dict:
+    """An example for a word: the AI's (common meaning first), else the dictionary's, else empty."""
+    meanings = (chinese or {}).get('meanings', [])
+    for meaning in meanings:
+        if meaning['example_en']:
+            return {'word': item['word'], 'zh': meaning['zh'],
+                    'example_en': meaning['example_en'], 'example_zh': meaning['example_zh']}
+    result = {'word': item['word'], 'zh': meanings[0]['zh'] if meanings else '', 'example_en': '', 'example_zh': ''}
+    for group in (decode_saved(item['explanation']) or {}).get('meanings', []):
+        for definition in group.get('definitions', []):
+            if definition.get('example'):
+                # This sentence may show another meaning, so do not pair it with the Chinese.
+                return {**result, 'zh': '', 'example_en': definition['example']}
+    return result
+
+
 def weakness(answers: list[bool]) -> float:
     """From 0 (well known) to 1 (often wrong). A word never asked is 0.5, between the two."""
     return (answers.count(False) + 1) / (len(answers) + 2)

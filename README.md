@@ -6,7 +6,7 @@ An English vocabulary learning MVP built with **FastAPI, SQLite, Docker, and van
 
 - **Dictionary** — English definitions grouped by actual parts of speech, sourced from [Free Dictionary API](https://dictionaryapi.dev/). Examples appear when the source provides them; missing examples are not fabricated.
 - **My Words** — Save words with case-insensitive duplicate prevention, expand/collapse explanations, and delete saved items.
-- **Quiz** — Four-choice questions using the common Chinese meaning picked by the AI (or an English definition when there is none). The answer is blanked out of the hint, and each word is asked once per round. Every answer is stored, and words you recently got wrong come first.
+- **Quiz** — Four-choice questions using the common Chinese meaning picked by the AI (or an English definition when there is none). The answer is blanked out of the hint, and each word is asked once per round. Every answer is stored, and words you recently got wrong come first. After answering, you see an example sentence for the correct word and for the one you chose by mistake.
 - **Optional** legacy `/chat` Ollama endpoint; dictionary lookups do not require Ollama.
 
 - **Chinese help (AI)** — A local model (`qwen3:8b` through Ollama) picks up to three everyday meanings and writes Traditional Chinese translations and example sentences. Results are cached in SQLite and labelled as AI-generated. The full English definitions are shown only when no Chinese is available, for example when the AI is off.
