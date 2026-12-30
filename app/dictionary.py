@@ -4,6 +4,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from pydantic import BaseModel, Field, ValidationError
+
 DICTIONARY_BASE = 'https://api.dictionaryapi.dev/api/v2/entries/en/'
 
 
@@ -13,6 +15,24 @@ class DictionaryNotFound(Exception):
 
 class DictionaryUnavailable(Exception):
     pass
+
+
+class Definition(BaseModel):
+    definition: str = Field(min_length=1)
+    example: str = ''
+
+
+class Meaning(BaseModel):
+    partOfSpeech: str = 'unknown'
+    definitions: list[Definition] = Field(min_length=1)
+
+
+class DictionaryEntry(BaseModel):
+    """Shape produced by parse_dictionary and required for new saves."""
+    word: str = Field(min_length=1, max_length=80)
+    phonetic: str = ''
+    meanings: list[Meaning] = Field(min_length=1)
+    source: str = ''
 
 
 def parse_dictionary(entries: list, query: str) -> dict:
@@ -80,6 +100,14 @@ def decode_saved(explanation: str) -> dict | None:
     if not isinstance(data, dict) or not isinstance(data.get('meanings'), list):
         return None
     return data
+
+
+def validate_explanation(explanation: str) -> dict | None:
+    """Check client-supplied JSON strictly; unknown fields are dropped."""
+    try:
+        return DictionaryEntry.model_validate_json(explanation).model_dump()
+    except ValidationError:
+        return None
 
 
 def first_definition(data: dict | None) -> str | None:

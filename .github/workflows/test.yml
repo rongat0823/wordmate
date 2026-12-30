@@ -27,4 +27,4 @@ jobs:
           pip install pytest httpx
 
       - name: Run pytest
-        run: python -m pytest -v test/
+        run: python -m pytest -v tests/

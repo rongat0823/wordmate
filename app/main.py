@@ -12,8 +12,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.database import clear_test_words, delete_word, get_word_by_id, get_words, init_db, save_word
-from app.dictionary import DictionaryNotFound, DictionaryUnavailable, decode_saved, first_definition, lookup_word
+from app.database import delete_word, get_word_by_id, get_words, init_db, save_word
+from app.dictionary import DictionaryNotFound, DictionaryUnavailable, decode_saved, first_definition, lookup_word, validate_explanation
 
 
 @asynccontextmanager
@@ -23,6 +23,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title='WordMate AI', version='1.0.0', lifespan=lifespan)
+
+
+# Far above real entries: "set", with 91 definitions, is about 10 KB.
+MAX_EXPLANATION_LENGTH = 200_000
 
 
 class ChatRequest(BaseModel):
@@ -35,7 +39,7 @@ class VocabularyRequest(BaseModel):
 
 class SaveWordRequest(BaseModel):
     word: str = Field(min_length=1, max_length=80)
-    explanation: str = Field(min_length=1)
+    explanation: str = Field(min_length=1, max_length=MAX_EXPLANATION_LENGTH)
 
 
 class QuizAnswerRequest(BaseModel):
@@ -87,13 +91,13 @@ def save_vocabulary(request: SaveWordRequest):
     word = request.word.strip()
     if not word:
         raise HTTPException(422, 'Word cannot be empty')
-    parsed = decode_saved(request.explanation)
+    parsed = validate_explanation(request.explanation)
     if not parsed or not first_definition(parsed):
         raise HTTPException(422, 'Expected structured dictionary explanation')
-    if str(parsed.get('word', '')).strip().casefold() != word.casefold():
+    if parsed['word'].strip().casefold() != word.casefold():
         raise HTTPException(422, 'Word does not match dictionary explanation')
     try:
-        word_id = save_word(word, request.explanation)
+        word_id = save_word(word, json.dumps(parsed, ensure_ascii=False))
     except sqlite3.IntegrityError as e:
         raise HTTPException(409, 'This word is already saved') from e
     return {'id': word_id, 'word': word, 'message': 'Word saved successfully'}

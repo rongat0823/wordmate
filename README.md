@@ -63,7 +63,7 @@ When using dev compose, add `-f compose.yaml -f compose.dev.yaml` before `exec`.
 
 ## Data contract
 
-SQLite stores `explanation` as JSON text with `word`, `meanings[]`, `partOfSpeech`, `definitions[]`, `definition`, and optional `example`. `GET /vocabulary/saved` also returns parsed `dictionary` values. Old plain-text saves can still be displayed, but new saves require structured JSON.
+SQLite stores `explanation` as JSON text with `word`, `meanings[]`, `partOfSpeech`, `definitions[]`, `definition`, and optional `example`. `GET /vocabulary/saved` also returns parsed `dictionary` values. Old plain-text saves can still be displayed, but new saves require structured JSON: every meaning needs at least one non-empty definition, unknown fields are dropped, and the text is limited to 200,000 characters.
 
 ## Limitations
 
@@ -76,8 +76,8 @@ SQLite stores `explanation` as JSON text with `word`, `meanings[]`, `partOfSpeec
 ## Test
 
 ```bash
-python -m pip install pytest
-PYTHONPATH=. pytest -q
+python -m pip install -r requirements.txt pytest httpx
+python -m pytest -q tests/
 ```
 
 ## Planned extensions
