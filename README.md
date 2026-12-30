@@ -6,7 +6,7 @@ An English vocabulary learning MVP built with **FastAPI, SQLite, Docker, and van
 
 - **Dictionary** — English definitions grouped by actual parts of speech, sourced from [Free Dictionary API](https://dictionaryapi.dev/). Examples appear when the source provides them; missing examples are not fabricated.
 - **My Words** — Save words with case-insensitive duplicate prevention, expand/collapse explanations, and delete saved items.
-- **Quiz** — Generate four-choice questions from saved definitions, check answers server-side, and track current-session score.
+- **Quiz** — Four-choice questions using the common Chinese meaning picked by the AI (or an English definition when there is none). The answer is blanked out of the hint, and each word is asked once per round.
 - **Optional** legacy `/chat` Ollama endpoint; dictionary lookups do not require Ollama.
 
 - **Chinese help (AI)** — A local model (`qwen3:8b` through Ollama) picks up to three everyday meanings and writes Traditional Chinese translations and example sentences. Results are cached in SQLite and labelled as AI-generated. The full English definitions are shown only when no Chinese is available, for example when the AI is off.
@@ -60,7 +60,7 @@ docker compose -f compose.yaml -f compose.ai.yaml -f compose.dev.yaml up -d --bu
 | POST | `/vocabulary/save` | Save `word` and structured `explanation` |
 | GET | `/vocabulary/saved` | List saved words |
 | DELETE | `/vocabulary/{id}` | Remove saved word |
-| GET | `/quiz/question` | Four-choice quiz question (min 4 words) |
+| GET | `/quiz/question` | Four-choice question (min 4 words); repeat `asked=<id>` to skip used words, `finished` when none are left |
 | POST | `/quiz/answer` | Evaluate `question_id`, `answer` |
 | POST | `/chat` | Optional Ollama chat |
 
@@ -83,7 +83,7 @@ SQLite stores `explanation` as JSON text with `word`, `meanings[]`, `partOfSpeec
 - The public API is third-party and requires connectivity; reliability and licensing should be reviewed before commercial deployment.
 - AI translations and examples can be wrong; the English definitions are the reference. The AI can only choose among meanings the dictionary has: for example, the source lacks "location" for *address*.
 - Dictionary entries may lack examples or common collocations; the app does not invent them. Collocations are intentionally omitted in this version.
-- Quiz questions are randomly selected; repeats across questions are possible, and score resets upon reload.
+- Quiz scores and rounds reset upon reload, and results are not recorded.
 - The quiz API uses saved word IDs rather than authentication/session-bound quiz tokens. Suitable for a personal MVP, not high-stakes testing.
 - No login or per-user isolation. Do not expose publicly without access control and additional hardening.
 
@@ -96,4 +96,4 @@ python -m pytest -q tests/
 
 ## Planned extensions
 
-Quiz sessions without repeated questions; spaced repetition; account support; dictionary caching; standardized source attribution and licensing.
+Spaced repetition; account support; dictionary caching; standardized source attribution and licensing.

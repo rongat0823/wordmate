@@ -1,7 +1,5 @@
 """WordMate AI FastAPI app — dictionary, saved vocabulary, and quizzes."""
 import json
-import random
-import re
 import sqlite3
 import urllib.error
 import urllib.request
@@ -9,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -17,6 +15,8 @@ from app import ai
 from app.database import (delete_word, get_ai_explanation, get_ai_explanations, get_word_by_id, get_words,
                           init_db, save_ai_explanation, save_word)
 from app.dictionary import DictionaryNotFound, DictionaryUnavailable, decode_saved, first_definition, lookup_word, validate_explanation
+
+from app.quiz import OPTION_COUNT, build_candidate, make_question
 
 
 @asynccontextmanager
@@ -155,29 +155,16 @@ def delete_vocabulary(word_id: int):
     return {'id': word_id, 'message': 'Word deleted successfully'}
 
 
-def extract_legacy_first_meaning(explanation: str) -> str | None:
-    match = re.search(r'^\s*\d+\.\s*\[[^\]]+\]\s*[-–—]\s*(.+)$', explanation, re.MULTILINE)
-    return match.group(1).strip() if match else None
-
-
 @app.get('/quiz/question')
-def get_quiz_question():
-    candidates = []
-    for item in get_words():
-        meaning = first_definition(decode_saved(item['explanation']))
-        if not meaning:
-            meaning = extract_legacy_first_meaning(item['explanation'])
-        if meaning:
-            candidates.append({'id': item['id'], 'word': item['word'], 'meaning': meaning})
-    if len(candidates) < 4:
+def get_quiz_question(asked: list[int] = Query(default=[])):
+    """`asked` lists the question ids already used this round, so no word repeats."""
+    chinese = get_ai_explanations(ai.VERSION)
+    candidates = [candidate for item in get_words()
+                  if (candidate := build_candidate(item, chinese.get(item['word'].strip().casefold())))]
+    if len(candidates) < OPTION_COUNT:
         raise HTTPException(400, 'At least 4 valid saved words are required')
-    selected = random.sample(candidates, 4)
-    correct = random.choice(selected)
-    options = [item['word'] for item in selected]
-    random.shuffle(options)
-    return {'question_id': correct['id'],
-            'question': f'Which word means: {correct["meaning"]}?',
-            'options': options}
+    question = make_question(candidates, set(asked))
+    return question or {'finished': True}
 
 
 @app.post('/quiz/answer')

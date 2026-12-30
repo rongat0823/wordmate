@@ -197,10 +197,12 @@
                 <h2>Vocabulary Quiz</h2>
                 <button id="startQuizButton">開始／重新測驗</button>
             </div>
-            <p class="hint">至少需要收藏四個有英文定義的單字。</p>
+            <p class="hint">至少需要收藏四個單字。每輪每個字考一次；還沒有中文的單字會用英文出題。</p>
             <div id="quizArea" hidden>
                 <p id="quizScore">Score: 0 / 0</p>
+                <p id="quizProgress" class="hint"></p>
                 <h3 id="quizQuestion"></h3>
+                <p id="quizHint" class="hint"></p>
                 <div id="quizOptions"></div>
                 <p id="quizFeedback" aria-live="polite"></p>
                 <button id="nextQuizButton" disabled>下一題</button>
@@ -221,6 +223,8 @@
         const refreshButton = document.getElementById("refreshButton");
         const quizArea = document.getElementById("quizArea");
         const quizQuestion = document.getElementById("quizQuestion");
+        const quizProgress = document.getElementById("quizProgress");
+        const quizHint = document.getElementById("quizHint");
         const quizOptions = document.getElementById("quizOptions");
         const quizFeedback = document.getElementById("quizFeedback");
         const quizScore = document.getElementById("quizScore");
@@ -233,6 +237,7 @@
         let answeredCount = 0;
         let currentQuestionId = null;
         let currentOptions = [];
+        let askedQuestionIds = [];   // 這一輪已經出過的題目
         let hasAnswered = false;
         let isLoadingQuestion = false;
 
@@ -562,15 +567,29 @@
             hasAnswered = false;
             nextQuizButton.disabled = true;
             quizQuestion.textContent = "載入題目中...";
+            quizProgress.textContent = "";
+            quizHint.textContent = "";
             quizOptions.replaceChildren();
             quizFeedback.textContent = "";
 
             try {
-                const response = await fetch("/quiz/question");
+                const response = await fetch(
+                    "/quiz/question?" + askedQuestionIds.map((id) => "asked=" + id).join("&"));
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || "無法取得題目");
 
+                if (data.finished) {
+                    quizQuestion.textContent = `測驗完成！答對 ${correctCount} / ${answeredCount} 題`;
+                    quizFeedback.textContent = "按「開始／重新測驗」可以再考一輪。";
+                    return;
+                }
+
                 currentQuestionId = data.question_id;
+                askedQuestionIds.push(data.question_id);
+                const total = askedQuestionIds.length + data.remaining;
+                quizProgress.textContent = `第 ${askedQuestionIds.length} 題，共 ${total} 題`;
+                nextQuizButton.textContent = data.remaining === 0 ? "看結果" : "下一題";
+                quizHint.textContent = data.hint;
                 currentOptions = data.options;
                 quizQuestion.textContent = data.question;
 
@@ -637,6 +656,7 @@
         startQuizButton.addEventListener("click", () => {
             correctCount = 0;
             answeredCount = 0;
+            askedQuestionIds = [];
             updateScore();
             quizArea.hidden = false;
             loadQuizQuestion();
