@@ -1,4 +1,4 @@
-# WordMate AI
+# WordMate
 
 An English vocabulary learning MVP built with **FastAPI, SQLite, Docker, and vanilla JavaScript**. Look up structured English dictionary definitions, save words, and practice four-choice quizzes.
 
